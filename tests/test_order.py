@@ -1,10 +1,14 @@
 import pytest
 import requests
+import allure
+
 from urls import ORDER_URL
 
 
+@allure.feature("Работа с заказами")
 class TestOrderCreation:
 
+    @allure.title("Создание заказа: {scenario_name}")
     @pytest.mark.parametrize("color, scenario_name", [
         (["BLACK"], "указан только BLACK"),
         (["GREY"], "указан только GREY"),
@@ -36,8 +40,10 @@ class TestOrderCreation:
         )
 
 
+@allure.feature("Работа с заказами")
 class TestOrderList:
 
+    @allure.title("Проверка: тело ответа содержит список заказов")
     def test_get_orders_list_returns_list(self):
         response = requests.get(ORDER_URL)
 
