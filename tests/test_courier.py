@@ -4,6 +4,14 @@ import allure
 
 from utils import generate_courier_data
 from urls import COURIER_URL, COURIER_LOGIN_URL
+from constants import (
+    HTTP_200_OK, HTTP_201_CREATED, HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND, HTTP_409_CONFLICT,
+    RESPONSE_OK_JSON, RESPONSE_ID_KEY,
+    API_ERR_LOGIN_ALREADY_EXISTS, API_ERR_INSUFFICIENT_DATA, API_ERR_ACCOUNT_NOT_FOUND,
+    MSG_FIXTURE_CREATE_FAILED, MSG_FIXTURE_LOGIN_FAILED,
+    MSG_STATUS_MISMATCH, MSG_RESPONSE_MISMATCH, MSG_ERROR_TEXT_MISMATCH,
+    MSG_ID_KEY_MISSING, MSG_ID_NOT_INT, MSG_EXPECTED_ERROR_CODE
+)
 
 
 @pytest.fixture
@@ -11,14 +19,14 @@ def courier():
     payload = generate_courier_data()
 
     create_response = requests.post(COURIER_URL, json=payload)
-    assert create_response.status_code == 201, "Не удалось создать курьера в фикстуре"
+    assert create_response.status_code == HTTP_201_CREATED, MSG_FIXTURE_CREATE_FAILED
 
     login_response = requests.post(COURIER_LOGIN_URL, json={
         "login": payload["login"],
         "password": payload["password"]
     })
-    assert login_response.status_code == 200, "Не удалось авторизоваться для получения ID курьера"
-    courier_id = login_response.json().get("id")
+    assert login_response.status_code == HTTP_200_OK, MSG_FIXTURE_LOGIN_FAILED
+    courier_id = login_response.json().get(RESPONSE_ID_KEY)
 
     yield {
         "payload": payload,
@@ -40,29 +48,26 @@ class TestCourierCreation:
         response = requests.post(COURIER_URL, json=payload)
 
         try:
-            assert response.status_code == 201, f"Ожидался код 201, получен {response.status_code}"
-            assert response.json() == {"ok": True}, f"Ожидался ответ {{'ok': True}}, получен {response.text}"
+            assert response.status_code == HTTP_201_CREATED, MSG_STATUS_MISMATCH.format(HTTP_201_CREATED, response.status_code)
+            assert response.json() == RESPONSE_OK_JSON, MSG_RESPONSE_MISMATCH.format(RESPONSE_OK_JSON, response.text)
         finally:
-            # Удаляем курьера, если он успешно создался
-            if response.status_code == 201:
+            if response.status_code == HTTP_201_CREATED:
                 login_resp = requests.post(COURIER_LOGIN_URL, json={
                     "login": payload["login"],
                     "password": payload["password"]
                 })
-                if login_resp.status_code == 200:
-                    courier_id = login_resp.json().get("id")
+                if login_resp.status_code == HTTP_200_OK:
+                    courier_id = login_resp.json().get(RESPONSE_ID_KEY)
                     if courier_id:
                         requests.delete(f"{COURIER_URL}/{courier_id}")
 
     @allure.title("Нельзя создать двух курьеров с одинаковым логином")
     def test_create_duplicate_courier_fails(self, courier):
         payload = courier["payload"]
-
         response2 = requests.post(COURIER_URL, json=payload)
 
-        assert response2.status_code == 409, f"Ожидался код 409 при создании дубликата, получен {response2.status_code}"
-        assert "Этот логин уже используется" in response2.text, f"Ожидалось сообщение об ошибке, получено: {response2.text}"
-
+        assert response2.status_code == HTTP_409_CONFLICT, MSG_STATUS_MISMATCH.format(HTTP_409_CONFLICT, response2.status_code)
+        assert API_ERR_LOGIN_ALREADY_EXISTS in response2.text, MSG_ERROR_TEXT_MISMATCH.format(response2.text)
 
     @allure.title("Создание курьера не удается без обязательного поля: {missing_field}")
     @pytest.mark.parametrize("missing_field", ["login", "password"])
@@ -72,16 +77,16 @@ class TestCourierCreation:
 
         response = requests.post(COURIER_URL, json=payload)
 
-        assert response.status_code == 400, f"Ожидался код 400 при отсутствии поля {missing_field}, получен {response.status_code}"
-        assert "Недостаточно данных для создания учетной записи" in response.text, f"Ожидалось сообщение об ошибке, получено: {response.text}"
+        assert response.status_code == HTTP_400_BAD_REQUEST, MSG_STATUS_MISMATCH.format(HTTP_400_BAD_REQUEST, response.status_code)
+        assert API_ERR_INSUFFICIENT_DATA in response.text, MSG_ERROR_TEXT_MISMATCH.format(response.text)
 
     @allure.title("Создание курьера не удается при пустом теле запроса")
     def test_create_courier_empty_payload_fails(self):
         payload = {}
         response = requests.post(COURIER_URL, json=payload)
 
-        assert response.status_code == 400, f"Ожидался код 400 при пустом теле запроса, получен {response.status_code}"
-        assert "Недостаточно данных для создания учетной записи" in response.text, f"Ожидалось сообщение об ошибке, получено: {response.text}"
+        assert response.status_code == HTTP_400_BAD_REQUEST, MSG_STATUS_MISMATCH.format(HTTP_400_BAD_REQUEST, response.status_code)
+        assert API_ERR_INSUFFICIENT_DATA in response.text, MSG_ERROR_TEXT_MISMATCH.format(response.text)
 
 
 @allure.feature("Работа с курьерами")
@@ -91,7 +96,6 @@ class TestCourierLogin:
     @allure.title("Курьер может успешно авторизоваться и получить id")
     def test_login_courier_success(self, courier):
         payload = courier["payload"]
-
         login_payload = {
             "login": payload["login"],
             "password": payload["password"]
@@ -99,23 +103,22 @@ class TestCourierLogin:
 
         response = requests.post(COURIER_LOGIN_URL, json=login_payload)
 
-        assert response.status_code == 200, f"Ожидался код 200, получен {response.status_code}"
+        assert response.status_code == HTTP_200_OK, MSG_STATUS_MISMATCH.format(HTTP_200_OK, response.status_code)
         response_json = response.json()
-        assert "id" in response_json, f"Ожидался ключ 'id' в ответе, получен {response_json}"
-        assert isinstance(response_json["id"], int), "Значение 'id' должно быть целым числом"
+        assert RESPONSE_ID_KEY in response_json, MSG_ID_KEY_MISSING.format(response_json)
+        assert isinstance(response_json[RESPONSE_ID_KEY], int), MSG_ID_NOT_INT
 
     @allure.title("Авторизация не удается при неверном пароле")
     def test_login_wrong_password_fails(self, courier):
         payload = courier["payload"]
-
         login_payload = {
             "login": payload["login"],
             "password": "wrong_password_123"
         }
         response = requests.post(COURIER_LOGIN_URL, json=login_payload)
 
-        assert response.status_code == 404, f"Ожидался код 404 при неверном пароле, получен {response.status_code}"
-        assert "Учетная запись не найдена" in response.text, f"Ожидалось сообщение об ошибке, получено: {response.text}"
+        assert response.status_code == HTTP_404_NOT_FOUND, MSG_STATUS_MISMATCH.format(HTTP_404_NOT_FOUND, response.status_code)
+        assert API_ERR_ACCOUNT_NOT_FOUND in response.text, MSG_ERROR_TEXT_MISMATCH.format(response.text)
 
     @allure.title("Авторизация не удается для несуществующего пользователя")
     def test_login_non_existent_user_fails(self):
@@ -125,14 +128,13 @@ class TestCourierLogin:
         }
         response = requests.post(COURIER_LOGIN_URL, json=login_payload)
 
-        assert response.status_code == 404, f"Ожидался код 404 для несуществующего пользователя, получен {response.status_code}"
-        assert "Учетная запись не найдена" in response.text, f"Ожидалось сообщение об ошибке, получено: {response.text}"
+        assert response.status_code == HTTP_404_NOT_FOUND, MSG_STATUS_MISMATCH.format(HTTP_404_NOT_FOUND, response.status_code)
+        assert API_ERR_ACCOUNT_NOT_FOUND in response.text, MSG_ERROR_TEXT_MISMATCH.format(response.text)
 
     @allure.title("Авторизация не удается без обязательного поля: {missing_field}")
     @pytest.mark.parametrize("missing_field", ["login", "password"])
     def test_login_missing_field_fails(self, courier, missing_field):
         payload = courier["payload"]
-
         login_payload = {
             "login": payload["login"],
             "password": payload["password"]
@@ -141,4 +143,4 @@ class TestCourierLogin:
 
         response = requests.post(COURIER_LOGIN_URL, json=login_payload)
 
-        assert response.status_code >= 400, f"Ожидался код ошибки при отсутствии поля {missing_field}, получен {response.status_code}"
+        assert response.status_code >= HTTP_400_BAD_REQUEST, MSG_EXPECTED_ERROR_CODE.format(missing_field, response.status_code)
